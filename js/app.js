@@ -260,7 +260,8 @@
     state.quiz = {
       questions: questions,
       index: 0,
-      answers: [], // { id, domain, selected, correct, isCorrect }
+      answers: [], // finalized answers: { id, domain, selected, correct, isCorrect }
+      pending: null, // current question's in-progress selection, not yet finalized
     };
     showScreen("Quiz");
     renderQuestion();
@@ -269,6 +270,7 @@
   function renderQuestion() {
     const quiz = state.quiz;
     const q = quiz.questions[quiz.index];
+    quiz.pending = null;
     el.quizProgressText.textContent = "Question " + (quiz.index + 1) + " of " + quiz.questions.length;
     el.progressFill.style.width = (quiz.index / quiz.questions.length) * 100 + "%";
     el.questionDomainTag.textContent = domainName(q.domain);
@@ -290,46 +292,45 @@
   }
 
   function selectChoice(q, selectedIndex, btnEl) {
-    if (el.choiceList.dataset.locked === "1") return;
-    el.choiceList.dataset.locked = "1";
-
     const isCorrect = selectedIndex === q.correct;
+    const correctText = q.choices[q.correct];
+
+    // re-evaluate feedback styling on every click so the user can change
+    // their answer freely until they tap Next
     Array.from(el.choiceList.children).forEach((btn) => {
-      btn.disabled = true;
+      btn.classList.remove("selected", "incorrect");
+      btn.classList.toggle("correct", btn.textContent === correctText);
     });
     btnEl.classList.add("selected");
-    if (!isCorrect) {
-      btnEl.classList.add("incorrect");
-    }
-    // highlight the actually correct choice
-    const correctText = q.choices[q.correct];
-    Array.from(el.choiceList.children).forEach((btn) => {
-      if (btn.textContent === correctText) btn.classList.add("correct");
-    });
+    if (!isCorrect) btnEl.classList.add("incorrect");
 
-    state.quiz.answers.push({
+    state.quiz.pending = {
       id: q.id,
       domain: q.domain,
       selected: selectedIndex,
       correct: q.correct,
       isCorrect: isCorrect,
-    });
-
-    // update per-question stats immediately
-    const qstats = loadQStats();
-    if (!qstats[q.id]) qstats[q.id] = { seen: 0, correct: 0, wrong: 0 };
-    qstats[q.id].seen += 1;
-    if (isCorrect) qstats[q.id].correct += 1;
-    else qstats[q.id].wrong += 1;
-    saveQStats(qstats);
+    };
 
     el.quizNext.disabled = false;
   }
 
   el.quizNext.addEventListener("click", () => {
     const quiz = state.quiz;
+    if (quiz.pending) {
+      // finalize the current selection: record the answer and update
+      // per-question stats exactly once, now that it's locked in
+      quiz.answers.push(quiz.pending);
+      const qstats = loadQStats();
+      const id = quiz.pending.id;
+      if (!qstats[id]) qstats[id] = { seen: 0, correct: 0, wrong: 0 };
+      qstats[id].seen += 1;
+      if (quiz.pending.isCorrect) qstats[id].correct += 1;
+      else qstats[id].wrong += 1;
+      saveQStats(qstats);
+      quiz.pending = null;
+    }
     quiz.index += 1;
-    el.choiceList.dataset.locked = "0";
     if (quiz.index >= quiz.questions.length) {
       finishQuiz();
     } else {
@@ -338,7 +339,7 @@
   });
 
   el.quizExit.addEventListener("click", () => {
-    if (state.quiz && state.quiz.answers.length > 0) {
+    if (state.quiz && (state.quiz.answers.length > 0 || state.quiz.pending)) {
       if (!confirm("Exit this quiz? Your progress on this attempt won't be saved.")) return;
     }
     state.quiz = null;

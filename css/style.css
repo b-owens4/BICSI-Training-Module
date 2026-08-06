@@ -339,6 +339,12 @@ body {
 
 .choice-btn[disabled] { cursor: default; }
 
+.choice-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin: 0.75rem 0 0;
+}
+
 .quiz-nav { margin-top: 1rem; }
 
 /* ---------- Results screen ---------- */
