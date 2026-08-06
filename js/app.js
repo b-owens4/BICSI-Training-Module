@@ -115,7 +115,6 @@
     scoreSummary: document.getElementById("score-summary"),
     domainBreakdown: document.getElementById("domain-breakdown"),
     reviewList: document.getElementById("review-list"),
-    showCorrectToo: document.getElementById("show-correct-too"),
     retryMissed: document.getElementById("retry-missed"),
     newQuiz: document.getElementById("new-quiz"),
 
@@ -293,16 +292,15 @@
 
   function selectChoice(q, selectedIndex, btnEl) {
     const isCorrect = selectedIndex === q.correct;
-    const correctText = q.choices[q.correct];
 
-    // re-evaluate feedback styling on every click so the user can change
-    // their answer freely until they tap Next
+    // no correct/incorrect reveal during the quiz — just show which one
+    // is currently picked, so the user can change their mind freely
+    // until they tap Next. Results (and whether they got it right) only
+    // appear on the summary screen at the end.
     Array.from(el.choiceList.children).forEach((btn) => {
-      btn.classList.remove("selected", "incorrect");
-      btn.classList.toggle("correct", btn.textContent === correctText);
+      btn.classList.remove("selected");
     });
     btnEl.classList.add("selected");
-    if (!isCorrect) btnEl.classList.add("incorrect");
 
     state.quiz.pending = {
       id: q.id,
@@ -400,32 +398,28 @@
       el.domainBreakdown.appendChild(row);
     });
 
-    function renderReviewList() {
-      const showCorrect = el.showCorrectToo.checked;
-      el.reviewList.innerHTML = "";
-      const toShow = answers.filter((a) => !a.isCorrect || showCorrect);
-      if (toShow.length === 0) {
-        el.reviewList.innerHTML = '<p class="empty-note">No missed questions &mdash; nice work.</p>';
-        return;
+    // full question-by-question summary, in the order answered, showing
+    // every question's status plus the correct answer
+    el.reviewList.innerHTML = "";
+    answers.forEach((a, i) => {
+      const q = QUESTIONS_BY_ID[a.id];
+      const item = document.createElement("div");
+      item.className = "review-item";
+      let html =
+        '<div class="review-item-head">' +
+        '<span class="status-pill ' + (a.isCorrect ? "pill-correct" : "pill-incorrect") + '">' +
+        (a.isCorrect ? "Correct" : "Incorrect") + '</span>' +
+        '<span class="review-qnum">Question ' + (i + 1) + '</span>' +
+        '</div>';
+      html += '<p class="rq">' + q.question + '</p>';
+      html += '<div class="ra ' + (a.isCorrect ? "correct-answer" : "your-wrong") + '">Your answer: ' + q.choices[a.selected] + '</div>';
+      if (!a.isCorrect) {
+        html += '<div class="ra correct-answer">Correct answer: ' + q.choices[a.correct] + '</div>';
       }
-      toShow.forEach((a) => {
-        const q = QUESTIONS_BY_ID[a.id];
-        const item = document.createElement("div");
-        item.className = "review-item";
-        let html = '<p class="rq">' + q.question + '</p>';
-        if (!a.isCorrect) {
-          html += '<div class="ra your-wrong">Your answer: ' + q.choices[a.selected] + '</div>';
-          html += '<div class="ra correct-answer">Correct answer: ' + q.choices[a.correct] + '</div>';
-        } else {
-          html += '<div class="ra correct-answer">Correct: ' + q.choices[a.correct] + '</div>';
-        }
-        html += '<p class="explanation">' + q.explanation + '</p>';
-        item.innerHTML = html;
-        el.reviewList.appendChild(item);
-      });
-    }
-    renderReviewList();
-    el.showCorrectToo.onchange = renderReviewList;
+      html += '<p class="explanation">' + q.explanation + '</p>';
+      item.innerHTML = html;
+      el.reviewList.appendChild(item);
+    });
   }
 
   el.retryMissed.addEventListener("click", () => {
