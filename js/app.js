@@ -186,7 +186,7 @@
 
   function renderQuestionCountOptions() {
     const total = selectedPool().length;
-    const options = [10, 20, 30, 50].filter((n) => n < total);
+    const options = [5, 10, 15, 20, 25, 30, 40, 50, 75, 100].filter((n) => n < total);
     options.push(total);
     const prevValue = el.questionCount.value;
     el.questionCount.innerHTML = "";
