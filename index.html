@@ -71,7 +71,10 @@
     <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
 
     <div class="card question-card">
-      <div class="domain-tag" id="question-domain-tag"></div>
+      <div class="question-card-head">
+        <div class="domain-tag" id="question-domain-tag"></div>
+        <button id="flag-toggle" class="flag-btn" type="button" aria-pressed="false">Flag for review</button>
+      </div>
       <h2 id="question-text"></h2>
       <div id="choice-list" class="choice-list"></div>
       <p class="choice-hint">You can pick a different answer anytime before tapping Next. You'll see what's correct in the summary at the end.</p>
@@ -80,6 +83,16 @@
     <div class="quiz-nav">
       <button id="quiz-next" class="primary-btn" type="button" disabled>Next</button>
     </div>
+  </section>
+
+  <!-- ============ FLAGGED QUESTIONS SCREEN ============ -->
+  <section id="screen-flagged" class="screen" hidden>
+    <div class="card">
+      <h2>Flagged questions</h2>
+      <p class="flagged-intro">You flagged these to double-check before seeing your results. Review or change an answer, then continue when you're ready.</p>
+      <div id="flagged-list" class="flagged-list"></div>
+    </div>
+    <button id="finish-review" class="primary-btn" type="button">See my results</button>
   </section>
 
   <!-- ============ RESULTS SCREEN ============ -->

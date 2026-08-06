@@ -78,7 +78,7 @@
 
   const state = {
     selectedDomains: new Set(DOMAINS.map((d) => d.id)),
-    quiz: null, // { questions: [...], index, answers: [] }
+    quiz: null, // { questions, index, responses[], flagged:Set<index>, mode: 'linear'|'review' }
     lastMissedIds: [],
   };
 
@@ -89,6 +89,7 @@
     navHistory: document.getElementById("nav-history"),
     screenSetup: document.getElementById("screen-setup"),
     screenQuiz: document.getElementById("screen-quiz"),
+    screenFlagged: document.getElementById("screen-flagged"),
     screenResults: document.getElementById("screen-results"),
     screenHistory: document.getElementById("screen-history"),
 
@@ -109,6 +110,10 @@
     questionText: document.getElementById("question-text"),
     choiceList: document.getElementById("choice-list"),
     quizNext: document.getElementById("quiz-next"),
+    flagToggle: document.getElementById("flag-toggle"),
+
+    flaggedList: document.getElementById("flagged-list"),
+    finishReview: document.getElementById("finish-review"),
 
     scoreCircle: document.getElementById("score-circle"),
     scorePercent: document.getElementById("score-percent"),
@@ -130,11 +135,11 @@
   // ---------------- screen switching ----------------
 
   function showScreen(name) {
-    ["screenSetup", "screenQuiz", "screenResults", "screenHistory"].forEach((k) => {
+    ["screenSetup", "screenQuiz", "screenFlagged", "screenResults", "screenHistory"].forEach((k) => {
       el[k].hidden = true;
     });
     el["screen" + name].hidden = false;
-    el.navStudy.classList.toggle("active", name === "Setup" || name === "Quiz" || name === "Results");
+    el.navStudy.classList.toggle("active", name === "Setup" || name === "Quiz" || name === "Flagged" || name === "Results");
     el.navHistory.classList.toggle("active", name === "History");
   }
 
@@ -259,23 +264,37 @@
     state.quiz = {
       questions: questions,
       index: 0,
-      answers: [], // finalized answers: { id, domain, selected, correct, isCorrect }
-      pending: null, // current question's in-progress selection, not yet finalized
+      responses: new Array(questions.length).fill(null), // {selected, correct, isCorrect} per question index
+      flagged: new Set(), // question indices flagged for review
+      mode: "linear", // "linear" while working through the quiz, "review" while revisiting a flagged question
     };
     showScreen("Quiz");
-    renderQuestion();
+    renderQuestion(0);
   }
 
-  function renderQuestion() {
+  function updateFlagButton() {
+    const flagged = state.quiz.flagged.has(state.quiz.index);
+    el.flagToggle.classList.toggle("active", flagged);
+    el.flagToggle.textContent = flagged ? "Flagged for review" : "Flag for review";
+    el.flagToggle.setAttribute("aria-pressed", String(flagged));
+  }
+
+  function renderQuestion(index) {
     const quiz = state.quiz;
-    const q = quiz.questions[quiz.index];
-    quiz.pending = null;
-    el.quizProgressText.textContent = "Question " + (quiz.index + 1) + " of " + quiz.questions.length;
-    el.progressFill.style.width = (quiz.index / quiz.questions.length) * 100 + "%";
+    quiz.index = index;
+    const q = quiz.questions[index];
+    const existing = quiz.responses[index];
+
+    el.quizProgressText.textContent = "Question " + (index + 1) + " of " + quiz.questions.length;
+    el.progressFill.style.width = (index / quiz.questions.length) * 100 + "%";
     el.questionDomainTag.textContent = domainName(q.domain);
     el.questionText.textContent = q.question;
-    el.quizNext.disabled = true;
-    el.quizNext.textContent = quiz.index === quiz.questions.length - 1 ? "See results" : "Next";
+    updateFlagButton();
+
+    el.quizNext.disabled = !existing;
+    el.quizNext.textContent = quiz.mode === "review"
+      ? "Back to flagged list"
+      : (index === quiz.questions.length - 1 ? "Finish" : "Next");
 
     const order = shuffle(q.choices.map((text, i) => ({ text, i })));
 
@@ -285,6 +304,7 @@
       btn.type = "button";
       btn.className = "choice-btn";
       btn.textContent = choice.text;
+      if (existing && existing.selected === choice.i) btn.classList.add("selected");
       btn.addEventListener("click", () => selectChoice(q, choice.i, btn));
       el.choiceList.appendChild(btn);
     });
@@ -295,16 +315,14 @@
 
     // no correct/incorrect reveal during the quiz — just show which one
     // is currently picked, so the user can change their mind freely
-    // until they tap Next. Results (and whether they got it right) only
-    // appear on the summary screen at the end.
+    // until they tap Next (or, for a flagged question, until they leave
+    // the review screen). Results only appear on the summary at the end.
     Array.from(el.choiceList.children).forEach((btn) => {
       btn.classList.remove("selected");
     });
     btnEl.classList.add("selected");
 
-    state.quiz.pending = {
-      id: q.id,
-      domain: q.domain,
+    state.quiz.responses[state.quiz.index] = {
       selected: selectedIndex,
       correct: q.correct,
       isCorrect: isCorrect,
@@ -313,31 +331,80 @@
     el.quizNext.disabled = false;
   }
 
+  el.flagToggle.addEventListener("click", () => {
+    const quiz = state.quiz;
+    if (quiz.flagged.has(quiz.index)) quiz.flagged.delete(quiz.index);
+    else quiz.flagged.add(quiz.index);
+    updateFlagButton();
+  });
+
   el.quizNext.addEventListener("click", () => {
     const quiz = state.quiz;
-    if (quiz.pending) {
-      // finalize the current selection: record the answer and update
-      // per-question stats exactly once, now that it's locked in
-      quiz.answers.push(quiz.pending);
-      const qstats = loadQStats();
-      const id = quiz.pending.id;
-      if (!qstats[id]) qstats[id] = { seen: 0, correct: 0, wrong: 0 };
-      qstats[id].seen += 1;
-      if (quiz.pending.isCorrect) qstats[id].correct += 1;
-      else qstats[id].wrong += 1;
-      saveQStats(qstats);
-      quiz.pending = null;
+
+    if (quiz.mode === "review") {
+      // came here from the flagged-questions list — go back to it
+      quiz.mode = "linear";
+      renderFlaggedScreen();
+      showScreen("Flagged");
+      return;
     }
-    quiz.index += 1;
-    if (quiz.index >= quiz.questions.length) {
-      finishQuiz();
+
+    const nextIndex = quiz.index + 1;
+    if (nextIndex >= quiz.questions.length) {
+      if (quiz.flagged.size > 0) {
+        renderFlaggedScreen();
+        showScreen("Flagged");
+      } else {
+        finalizeAndShowResults();
+      }
     } else {
-      renderQuestion();
+      renderQuestion(nextIndex);
     }
   });
 
+  function renderFlaggedScreen() {
+    const quiz = state.quiz;
+    const indices = Array.from(quiz.flagged).sort((a, b) => a - b);
+    el.flaggedList.innerHTML = "";
+
+    if (indices.length === 0) {
+      el.flaggedList.innerHTML = '<p class="empty-note">No flagged questions left to review.</p>';
+      return;
+    }
+
+    indices.forEach((idx) => {
+      const q = quiz.questions[idx];
+      const row = document.createElement("div");
+      row.className = "flagged-item";
+      row.innerHTML =
+        '<span class="review-qnum">Question ' + (idx + 1) + ' &middot; ' + domainName(q.domain) + '</span>' +
+        '<p class="flagged-qtext">' + q.question + '</p>' +
+        '<div class="flagged-item-actions">' +
+        '<button type="button" class="secondary-btn small-btn" data-action="review" data-idx="' + idx + '">Review answer</button>' +
+        '<button type="button" class="link-btn" data-action="unflag" data-idx="' + idx + '">Unflag</button>' +
+        '</div>';
+      el.flaggedList.appendChild(row);
+    });
+
+    el.flaggedList.querySelectorAll('button[data-action="review"]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.quiz.mode = "review";
+        renderQuestion(parseInt(btn.dataset.idx, 10));
+        showScreen("Quiz");
+      });
+    });
+    el.flaggedList.querySelectorAll('button[data-action="unflag"]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.quiz.flagged.delete(parseInt(btn.dataset.idx, 10));
+        renderFlaggedScreen();
+      });
+    });
+  }
+
+  el.finishReview.addEventListener("click", () => finalizeAndShowResults());
+
   el.quizExit.addEventListener("click", () => {
-    if (state.quiz && (state.quiz.answers.length > 0 || state.quiz.pending)) {
+    if (state.quiz && state.quiz.responses.some((r) => r !== null)) {
       if (!confirm("Exit this quiz? Your progress on this attempt won't be saved.")) return;
     }
     state.quiz = null;
@@ -347,9 +414,19 @@
 
   // ---------------- results screen ----------------
 
-  function finishQuiz() {
+  function finalizeAndShowResults() {
     const quiz = state.quiz;
-    const answers = quiz.answers;
+    const answers = quiz.questions.map((q, i) => {
+      const r = quiz.responses[i];
+      return {
+        id: q.id,
+        domain: q.domain,
+        selected: r.selected,
+        correct: r.correct,
+        isCorrect: r.isCorrect,
+        flagged: quiz.flagged.has(i),
+      };
+    });
     const total = answers.length;
     const correct = answers.filter((a) => a.isCorrect).length;
 
@@ -362,6 +439,17 @@
 
     const missedIds = answers.filter((a) => !a.isCorrect).map((a) => a.id);
     state.lastMissedIds = missedIds;
+
+    // per-question stats are finalized exactly once here, using whatever
+    // each question's answer ended up being after any flagged review
+    const qstats = loadQStats();
+    answers.forEach((a) => {
+      if (!qstats[a.id]) qstats[a.id] = { seen: 0, correct: 0, wrong: 0 };
+      qstats[a.id].seen += 1;
+      if (a.isCorrect) qstats[a.id].correct += 1;
+      else qstats[a.id].wrong += 1;
+    });
+    saveQStats(qstats);
 
     const record = {
       date: new Date().toISOString(),
@@ -409,7 +497,8 @@
         '<div class="review-item-head">' +
         '<span class="status-pill ' + (a.isCorrect ? "pill-correct" : "pill-incorrect") + '">' +
         (a.isCorrect ? "Correct" : "Incorrect") + '</span>' +
-        '<span class="review-qnum">Question ' + (i + 1) + '</span>' +
+        '<span><span class="review-qnum">Question ' + (i + 1) + '</span>' +
+        (a.flagged ? '<span class="flag-tag">Flagged</span>' : '') + '</span>' +
         '</div>';
       html += '<p class="rq">' + q.question + '</p>';
       html += '<div class="ra ' + (a.isCorrect ? "correct-answer" : "your-wrong") + '">Your answer: ' + q.choices[a.selected] + '</div>';
