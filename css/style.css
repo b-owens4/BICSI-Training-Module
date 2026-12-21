@@ -286,6 +286,54 @@ body {
   gap: 0.5rem;
 }
 
+.question-card-head-left {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.multi-tag {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--orange-dark);
+  background: rgba(224, 122, 41, 0.12);
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  margin-bottom: 0.6rem;
+}
+
+.multi-tag[hidden] { display: none; }
+
+@media (prefers-color-scheme: dark) {
+  .multi-tag { color: var(--orange); }
+}
+
+.question-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 1rem;
+  background: #fff;
+}
+
+.question-image[hidden] { display: none; }
+
+.review-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0.5rem 0;
+  background: #fff;
+}
+
 .flag-btn {
   flex-shrink: 0;
   background: transparent;
