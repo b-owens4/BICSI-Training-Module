@@ -107,7 +107,9 @@
     quizProgressText: document.getElementById("quiz-progress-text"),
     progressFill: document.getElementById("progress-fill"),
     questionDomainTag: document.getElementById("question-domain-tag"),
+    multiTag: document.getElementById("question-multi-tag"),
     questionText: document.getElementById("question-text"),
+    questionImage: document.getElementById("question-image"),
     choiceList: document.getElementById("choice-list"),
     quizNext: document.getElementById("quiz-next"),
     flagToggle: document.getElementById("flag-toggle"),
@@ -264,7 +266,7 @@
     state.quiz = {
       questions: questions,
       index: 0,
-      responses: new Array(questions.length).fill(null), // {selected, correct, isCorrect} per question index
+      responses: new Array(questions.length).fill(null), // {selected, isCorrect} per question index
       flagged: new Set(), // question indices flagged for review
       mode: "linear", // "linear" while working through the quiz, "review" while revisiting a flagged question
     };
@@ -279,6 +281,18 @@
     el.flagToggle.setAttribute("aria-pressed", String(flagged));
   }
 
+  function computeIsCorrect(q, selected) {
+    if (q.multi) {
+      if (!Array.isArray(selected) || selected.length === 0) return false;
+      const a = new Set(selected);
+      const b = new Set(q.correct);
+      if (a.size !== b.size) return false;
+      for (const x of a) if (!b.has(x)) return false;
+      return true;
+    }
+    return selected === q.correct;
+  }
+
   function renderQuestion(index) {
     const quiz = state.quiz;
     quiz.index = index;
@@ -288,10 +302,23 @@
     el.quizProgressText.textContent = "Question " + (index + 1) + " of " + quiz.questions.length;
     el.progressFill.style.width = (index / quiz.questions.length) * 100 + "%";
     el.questionDomainTag.textContent = domainName(q.domain);
+    el.multiTag.hidden = !q.multi;
     el.questionText.textContent = q.question;
     updateFlagButton();
 
-    el.quizNext.disabled = !existing;
+    if (q.image) {
+      el.questionImage.src = q.image;
+      el.questionImage.alt = "Diagram for question " + (index + 1);
+      el.questionImage.hidden = false;
+    } else {
+      el.questionImage.hidden = true;
+      el.questionImage.removeAttribute("src");
+    }
+
+    const hasSelection = q.multi
+      ? !!(existing && existing.selected && existing.selected.length > 0)
+      : !!existing;
+    el.quizNext.disabled = !hasSelection;
     el.quizNext.textContent = quiz.mode === "review"
       ? "Back to flagged list"
       : (index === quiz.questions.length - 1 ? "Finish" : "Next");
@@ -304,31 +331,46 @@
       btn.type = "button";
       btn.className = "choice-btn";
       btn.textContent = choice.text;
-      if (existing && existing.selected === choice.i) btn.classList.add("selected");
+      const isSelected = q.multi
+        ? !!(existing && existing.selected && existing.selected.includes(choice.i))
+        : !!(existing && existing.selected === choice.i);
+      if (isSelected) btn.classList.add("selected");
       btn.addEventListener("click", () => selectChoice(q, choice.i, btn));
       el.choiceList.appendChild(btn);
     });
   }
 
   function selectChoice(q, selectedIndex, btnEl) {
-    const isCorrect = selectedIndex === q.correct;
+    const quiz = state.quiz;
 
     // no correct/incorrect reveal during the quiz — just show which one
     // is currently picked, so the user can change their mind freely
     // until they tap Next (or, for a flagged question, until they leave
     // the review screen). Results only appear on the summary at the end.
-    Array.from(el.choiceList.children).forEach((btn) => {
-      btn.classList.remove("selected");
-    });
-    btnEl.classList.add("selected");
+    let selected;
+    if (q.multi) {
+      const existing = quiz.responses[quiz.index];
+      const current = existing && existing.selected ? existing.selected.slice() : [];
+      const pos = current.indexOf(selectedIndex);
+      if (pos === -1) current.push(selectedIndex);
+      else current.splice(pos, 1);
+      selected = current;
+      btnEl.classList.toggle("selected");
+    } else {
+      Array.from(el.choiceList.children).forEach((btn) => {
+        btn.classList.remove("selected");
+      });
+      btnEl.classList.add("selected");
+      selected = selectedIndex;
+    }
 
-    state.quiz.responses[state.quiz.index] = {
-      selected: selectedIndex,
-      correct: q.correct,
-      isCorrect: isCorrect,
+    quiz.responses[quiz.index] = {
+      selected: selected,
+      isCorrect: computeIsCorrect(q, selected),
     };
 
-    el.quizNext.disabled = false;
+    const hasSelection = q.multi ? selected.length > 0 : true;
+    el.quizNext.disabled = !hasSelection;
   }
 
   el.flagToggle.addEventListener("click", () => {
@@ -422,7 +464,6 @@
         id: q.id,
         domain: q.domain,
         selected: r.selected,
-        correct: r.correct,
         isCorrect: r.isCorrect,
         flagged: quiz.flagged.has(i),
       };
@@ -493,6 +534,12 @@
       const q = QUESTIONS_BY_ID[a.id];
       const item = document.createElement("div");
       item.className = "review-item";
+      const yourAnswerText = q.multi
+        ? (a.selected.length ? a.selected.map((idx) => q.choices[idx]).join("; ") : "(no answer selected)")
+        : q.choices[a.selected];
+      const correctAnswerText = q.multi
+        ? q.correct.map((idx) => q.choices[idx]).join("; ")
+        : q.choices[q.correct];
       let html =
         '<div class="review-item-head">' +
         '<span class="status-pill ' + (a.isCorrect ? "pill-correct" : "pill-incorrect") + '">' +
@@ -501,9 +548,12 @@
         (a.flagged ? '<span class="flag-tag">Flagged</span>' : '') + '</span>' +
         '</div>';
       html += '<p class="rq">' + q.question + '</p>';
-      html += '<div class="ra ' + (a.isCorrect ? "correct-answer" : "your-wrong") + '">Your answer: ' + q.choices[a.selected] + '</div>';
+      if (q.image) {
+        html += '<img class="review-image" src="' + q.image + '" alt="Diagram for question ' + (i + 1) + '" />';
+      }
+      html += '<div class="ra ' + (a.isCorrect ? "correct-answer" : "your-wrong") + '">Your answer: ' + yourAnswerText + '</div>';
       if (!a.isCorrect) {
-        html += '<div class="ra correct-answer">Correct answer: ' + q.choices[a.correct] + '</div>';
+        html += '<div class="ra correct-answer">Correct answer: ' + correctAnswerText + '</div>';
       }
       html += '<p class="explanation">' + q.explanation + '</p>';
       item.innerHTML = html;

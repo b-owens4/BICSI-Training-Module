@@ -29,8 +29,8 @@
   <section id="screen-setup" class="screen">
     <p class="disclaimer">
       Independent, unofficial study tool. Not affiliated with, endorsed by, or produced using
-      confidential material from BICSI&reg;. All questions are original practice content covering
-      general structured-cabling technician topics &mdash; not real exam questions.
+      confidential material from BICSI&reg;. Questions were compiled from the owner's own BICSI
+      Technician coursework study materials &mdash; not real certification exam content.
     </p>
 
     <div class="card">
@@ -72,10 +72,14 @@
 
     <div class="card question-card">
       <div class="question-card-head">
-        <div class="domain-tag" id="question-domain-tag"></div>
+        <div class="question-card-head-left">
+          <div class="domain-tag" id="question-domain-tag"></div>
+          <span class="multi-tag" id="question-multi-tag" hidden>Select all that apply</span>
+        </div>
         <button id="flag-toggle" class="flag-btn" type="button" aria-pressed="false">Flag for review</button>
       </div>
       <h2 id="question-text"></h2>
+      <img id="question-image" class="question-image" alt="" hidden />
       <div id="choice-list" class="choice-list"></div>
       <p class="choice-hint">You can pick a different answer anytime before tapping Next. You'll see what's correct in the summary at the end.</p>
     </div>
